@@ -94,12 +94,12 @@ internal static partial class Log
     internal static partial void PHashComparisons(ILogger logger, long pairs, int similar, int threshold);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Similar hash search: {HashCount} hashes, {QueryCount} BK-tree queries, {SimilarPairs} similar pairs, {GroupCount} final groups (threshold ≤ {Threshold})")]
+        Message = "Similar hash search: {HashCount} hashes, {QueryCount} BK-tree queries, {VerifiedLinks} verified links, {GroupCount} final groups (threshold ≤ {Threshold})")]
     internal static partial void SimilarHashSearch(
         ILogger logger,
         int hashCount,
         int queryCount,
-        long similarPairs,
+        long verifiedLinks,
         int groupCount,
         int threshold);
 

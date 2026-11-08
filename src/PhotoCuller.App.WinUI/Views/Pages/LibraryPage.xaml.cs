@@ -87,7 +87,12 @@ public sealed partial class LibraryPage : Page
             if (e.PropertyName is nameof(MainViewModel.AllPhotos)
                                   or nameof(MainViewModel.IsScanning))
             {
-                if (_vm?.IsScanning == true) ExitInspectMode();
+                if (e.PropertyName == nameof(MainViewModel.IsScanning) && _vm?.IsScanning == true)
+                {
+                    ExitInspectMode();
+                    SearchBox.Text = string.Empty;
+                    FilterCombo.SelectedIndex = 0;
+                }
                 ApplyFilters(preferViewModelSelection: true);
                 UpdateEmptyState();
                 UpdateScanProgress();
@@ -146,20 +151,22 @@ public sealed partial class LibraryPage : Page
         if (_vm.IsScanning)
         {
             ScanInfoBar.IsOpen = true;
-            ScanInfoBar.Message = "正在扫描照片";
+            ScanInfoBar.Message = _vm.ScanStageText;
             ScanInfoBar.Severity = InfoBarSeverity.Informational;
+            ScanBar.IsIndeterminate = _vm.IsScanProgressIndeterminate;
             ScanBar.Value = progress.Percent;
-            ScanStatusText.Text = !string.IsNullOrEmpty(progress.Message)
-                ? $"{progress.Message}  {progress.Percent}%"
-                : progress.CurrentFile is not null
-                    ? $"{progress.Current}/{progress.Total}  {progress.CurrentFile}"
-                    : $"{progress.Phase}  {progress.Percent}%";
+            ScanStatusText.Text = progress.Total == 0 ? string.Empty
+                : progress.CurrentFile is null ? $"{progress.Current}/{progress.Total}"
+                : $"{progress.Current}/{progress.Total}  {progress.CurrentFile}";
         }
         else if (progress.Phase == Core.Enums.ScanPhase.Completed)
         {
+            ScanInfoBar.IsOpen = true;
             ScanInfoBar.Message = $"扫描完成：{progress.Total} 张照片";
             ScanInfoBar.Severity = InfoBarSeverity.Success;
+            ScanBar.IsIndeterminate = false;
             ScanBar.Value = 100;
+            ScanStatusText.Text = string.Empty;
         }
         else
         {

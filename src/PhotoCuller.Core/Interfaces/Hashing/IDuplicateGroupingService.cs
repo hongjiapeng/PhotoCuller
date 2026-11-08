@@ -14,6 +14,6 @@ public interface IDuplicateGroupingService
     /// </summary>
     Task<IReadOnlyList<PhotoGroup>> BuildGroupsAsync(
         IReadOnlyList<PhotoItem> photos,
-        IProgress<string>? progress = null,
+        IProgress<ScanProgress>? progress = null,
         CancellationToken ct = default);
 }

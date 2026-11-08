@@ -48,6 +48,8 @@ public sealed partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(MainViewModel.CurrentViewMode))
             DispatcherQueue.TryEnqueue(UpdateDetailPanelVisibility);
+        else if (e.PropertyName == nameof(MainViewModel.IsScanning) && ViewModel.IsScanning)
+            Navigate("all");
     }
 
     private void UpdateDetailPanelVisibility()

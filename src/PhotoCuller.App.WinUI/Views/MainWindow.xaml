@@ -248,8 +248,10 @@
                                  FontWeight="SemiBold"/>
                         </TextBlock>
                         <TextBlock FontSize="11" Opacity="0.4"
-                                   Text="{x:Bind ViewModel.LastScanTime, Mode=OneWay}"/>
+                                   Text="{x:Bind ViewModel.ScanSummaryText, Mode=OneWay}"
+                                   TextWrapping="Wrap"/>
                         <ProgressBar x:Name="ScanProgressBar" Margin="0,4,0,0"
+                                     IsIndeterminate="{x:Bind ViewModel.IsScanProgressIndeterminate, Mode=OneWay}"
                                      Value="{x:Bind ViewModel.ScanProgress.Percent, Mode=OneWay}"/>
                         <Button Content="🔄  重新扫描"
                                 HorizontalAlignment="Stretch" FontSize="11"

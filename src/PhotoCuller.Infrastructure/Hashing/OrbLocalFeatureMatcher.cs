@@ -43,8 +43,16 @@ public sealed class OrbLocalFeatureMatcher : ILocalFeatureMatcher, IDisposable
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                var result = IsSameScene(firstFilePath, secondFilePath, ct);
-                return Task.FromResult(result);
+                try
+                {
+                    return Task.FromResult(IsSameScene(firstFilePath, secondFilePath, ct));
+                }
+                finally
+                {
+                    // A cache miss for the second image can evict the first image's
+                    // descriptors. Keep both alive until matching has finished.
+                    TrimCache();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -181,16 +189,20 @@ public sealed class OrbLocalFeatureMatcher : ILocalFeatureMatcher, IDisposable
             if (cached.Signature == signature)
                 return cached.Features;
 
-            cached.Features?.Dispose();
             var refreshed = ExtractFeatures(filePath, ct);
             _featureCache[filePath] = new CachedFeatures(signature, refreshed);
+            cached.Features?.Dispose();
             return refreshed;
         }
 
         var extracted = ExtractFeatures(filePath, ct);
         _featureCache[filePath] = new CachedFeatures(signature, extracted);
         _cacheOrder.Enqueue(filePath);
+        return extracted;
+    }
 
+    private void TrimCache()
+    {
         while (_cacheOrder.Count > MaxCachedImages)
         {
             var oldestPath = _cacheOrder.Dequeue();
@@ -198,7 +210,6 @@ public sealed class OrbLocalFeatureMatcher : ILocalFeatureMatcher, IDisposable
                 oldest.Features?.Dispose();
         }
 
-        return extracted;
     }
 
     private static LocalFeatures? ExtractFeatures(

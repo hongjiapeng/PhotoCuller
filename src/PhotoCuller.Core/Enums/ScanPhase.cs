@@ -32,4 +32,10 @@ public enum ScanPhase
 
     /// <summary>Failed.</summary>
     Failed = 9,
+
+    /// <summary>Preparing visual hashes for similarity comparisons.</summary>
+    PreparingGrouping = 10,
+
+    /// <summary>Saving the completed analysis.</summary>
+    SavingResults = 11,
 }

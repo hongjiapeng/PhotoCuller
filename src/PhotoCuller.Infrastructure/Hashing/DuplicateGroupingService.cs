@@ -47,7 +47,7 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
 
     public async Task<IReadOnlyList<PhotoGroup>> BuildGroupsAsync(
         IReadOnlyList<PhotoItem> photos,
-        IProgress<string>? progress = null,
+        IProgress<ScanProgress>? progress = null,
         CancellationToken ct = default)
     {
         var settings = await _settingsRepository.LoadAsync(ct);
@@ -60,7 +60,7 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
     private async Task<IReadOnlyList<PhotoGroup>> BuildGroupsCoreAsync(
         IReadOnlyList<PhotoItem> photos,
         AppSettings settings,
-        IProgress<string>? progress,
+        IProgress<ScanProgress>? progress,
         CancellationToken ct)
     {
         Log.BuildingGroups(_logger, photos.Count);
@@ -69,14 +69,12 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
         var grouped = new HashSet<Guid>(); // tracks which photos already have a group
 
         // Pass 1: exact duplicates
-        progress?.Report("Detecting exact duplicates...");
         ct.ThrowIfCancellationRequested();
         groups.AddRange(BuildExactDuplicateGroups(photos, grouped));
 
         // Pass 2: similar photos and capture sequences in one graph
-        progress?.Report("Detecting similar photos...");
         ct.ThrowIfCancellationRequested();
-        groups.AddRange(await BuildVisualGroupsAsync(photos, grouped, settings, ct));
+        groups.AddRange(await BuildVisualGroupsAsync(photos, grouped, settings, progress, ct));
 
         // Assign recommended photo to each group
         foreach (var group in groups)
@@ -133,6 +131,7 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
         IReadOnlyList<PhotoItem> photos,
         HashSet<Guid> grouped,
         AppSettings settings,
+        IProgress<ScanProgress>? progress,
         CancellationToken ct)
     {
         var candidates = photos
@@ -147,7 +146,7 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
             Log.SimilarHashSearch(_logger,
                 candidates.Count,
                 queryCount: 0,
-                similarPairs: 0,
+                verifiedLinks: 0,
                 groupCount: 0,
                 profile.SearchThreshold);
             return [];
@@ -155,13 +154,14 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
 
         // pHash captures broad structure well; dHash rejects subject changes
         // that happen to share a similar low-frequency composition.
-        var differenceHashes = await LoadDifferenceHashesAsync(candidates, ct);
+        var differenceHashes = await LoadDifferenceHashesAsync(candidates, progress, ct);
 
         var uf = new UnionFind(candidates.Count);
         var tree = new HammingBkTree(_pHash.HammingDistance);
 
-        long similarPairs = 0;
+        long verifiedLinks = 0;
         int queryCount = 0;
+        progress?.Report(new ScanProgress(ScanPhase.Grouping, 0, candidates.Count));
         for (int i = 0; i < candidates.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -171,6 +171,12 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
                          candidates[i].PerceptualHash!.Value,
                          profile.SearchThreshold))
             {
+                ct.ThrowIfCancellationRequested();
+                // A verified path already connects this pair, so another edge cannot
+                // change the connected components used to build the final groups.
+                if (uf.Find(i) == uf.Find(match.Index))
+                    continue;
+
                 var earlier = candidates[match.Index];
                 var current = candidates[i];
                 var globallySimilar = match.Distance <= profile.GlobalThreshold
@@ -198,11 +204,12 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
                 if (sameScene)
                 {
                     uf.Union(i, match.Index);
-                    similarPairs++;
+                    verifiedLinks++;
                 }
             }
 
             tree.Add(candidates[i].PerceptualHash!.Value, i);
+            progress?.Report(new ScanProgress(ScanPhase.Grouping, i + 1, candidates.Count));
         }
 
         // Collect groups with ≥ 2 members
@@ -223,7 +230,7 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
         Log.SimilarHashSearch(_logger,
             candidates.Count,
             queryCount,
-            similarPairs,
+            verifiedLinks,
             similarClusters.Count,
             profile.SearchThreshold);
 
@@ -258,15 +265,19 @@ public sealed class DuplicateGroupingService : IDuplicateGroupingService
 
     private async Task<Dictionary<Guid, ulong>> LoadDifferenceHashesAsync(
         IReadOnlyList<PhotoItem> candidates,
+        IProgress<ScanProgress>? progress,
         CancellationToken ct)
     {
         var hashes = new Dictionary<Guid, ulong>(candidates.Count);
+        var processed = 0;
+        progress?.Report(new ScanProgress(ScanPhase.PreparingGrouping, 0, candidates.Count));
         foreach (var photo in candidates)
         {
             ct.ThrowIfCancellationRequested();
             var hash = await _pHash.ComputeDHashAsync(photo.FilePath, ct);
             if (hash.HasValue)
                 hashes[photo.Id] = hash.Value;
+            progress?.Report(new ScanProgress(ScanPhase.PreparingGrouping, ++processed, candidates.Count));
         }
 
         return hashes;

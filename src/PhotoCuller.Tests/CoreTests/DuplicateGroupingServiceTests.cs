@@ -87,6 +87,38 @@ public sealed class DuplicateGroupingServiceTests
     }
 
     [Fact]
+    public async Task BuildGroups_ReportsCandidateProgressAndSkipsRedundantSceneMatches()
+    {
+        var photos = new[]
+        {
+            new PhotoItem { FilePath = "exact-a.jpg", Sha256Hash = "duplicate", PerceptualHash = 0 },
+            new PhotoItem { FilePath = "exact-b.jpg", Sha256Hash = "duplicate", PerceptualHash = 0 },
+            new PhotoItem { FilePath = "visual-a.jpg", PerceptualHash = 0 },
+            new PhotoItem { FilePath = "visual-b.jpg", PerceptualHash = 0 },
+            new PhotoItem { FilePath = "visual-c.jpg", PerceptualHash = 0 },
+        };
+        var progress = Substitute.For<IProgress<ScanProgress>>();
+
+        var groups = await _sut.BuildGroupsAsync(photos, progress);
+
+        groups.Should().ContainSingle(group => group.GroupType == GroupType.Similar)
+            .Which.Photos.Should().BeEquivalentTo(photos.Skip(2));
+        await _localFeatureMatcher.Received(2).IsSameSceneAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        var reports = progress.ReceivedCalls()
+            .Select(call => (ScanProgress)call.GetArguments()[0]!);
+        reports.Should().Equal(
+            new ScanProgress(ScanPhase.PreparingGrouping, 0, 3),
+            new ScanProgress(ScanPhase.PreparingGrouping, 1, 3),
+            new ScanProgress(ScanPhase.PreparingGrouping, 2, 3),
+            new ScanProgress(ScanPhase.PreparingGrouping, 3, 3),
+            new ScanProgress(ScanPhase.Grouping, 0, 3),
+            new ScanProgress(ScanPhase.Grouping, 1, 3),
+            new ScanProgress(ScanPhase.Grouping, 2, 3),
+            new ScanProgress(ScanPhase.Grouping, 3, 3));
+    }
+
+    [Fact]
     public async Task BuildGroups_ManualDeleteHighestScore_RecommendsOtherPhotoWithoutOverwritingDecision()
     {
         var rejected = new PhotoItem { FilePath = "rejected.jpg", Sha256Hash = "same",

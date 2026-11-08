@@ -140,18 +140,14 @@ public sealed class PhotoAnalysisEngine : IPhotoAnalysisEngine
         await _scoring.ScoreRangeAsync(
             photos,
             options.ScoringWeights,
-            new Progress<int>(count => progress?.Report(
-                new ScanProgress(ScanPhase.Scoring, count, photos.Count))),
+            new ScoringProgress(progress, photos.Count),
             cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
-        progress?.Report(new ScanProgress(
-            ScanPhase.Grouping,
-            0,
-            photos.Count,
-            Message: "Grouping photos..."));
+        progress?.Report(new ScanProgress(ScanPhase.PreparingGrouping, 0, 0));
         var groups = await _grouping.BuildGroupsAsync(
             photos,
+            progress,
             ct: cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -186,11 +182,22 @@ public sealed class PhotoAnalysisEngine : IPhotoAnalysisEngine
         try
         {
             await foreach (var value in _scannerProgress.ReadAllAsync(cancellationToken))
-                progress?.Report(value);
+            {
+                // The scanner's terminal state only describes file discovery and metadata.
+                if (value.Phase is ScanPhase.Enumerating or ScanPhase.ReadingMetadata)
+                    progress?.Report(value);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
+    }
+
+    private sealed class ScoringProgress(IProgress<ScanProgress>? progress, int total)
+        : IProgress<int>
+    {
+        public void Report(int count)
+            => progress?.Report(new ScanProgress(ScanPhase.Scoring, count, total));
     }
 
     private static async Task IgnoreExpectedCancellationAsync(Task task)

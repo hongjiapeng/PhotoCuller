@@ -92,7 +92,7 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
         var group = new PhotoGroup { Photos = photos, GroupType = GroupType.Similar };
         _grouping.BuildGroupsAsync(
                 Arg.Any<IReadOnlyList<PhotoItem>>(),
-                Arg.Any<IProgress<string>?>(),
+                Arg.Any<IProgress<ScanProgress>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -141,7 +141,7 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
         IReadOnlyList<PhotoItem>? groupedPhotos = null;
         _grouping.BuildGroupsAsync(
                 Arg.Do<IReadOnlyList<PhotoItem>>(value => groupedPhotos = value),
-                Arg.Any<IProgress<string>?>(),
+                Arg.Any<IProgress<ScanProgress>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PhotoGroup>>([]));
 
@@ -178,11 +178,12 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task AnalyzeAsync_ActiveCancellationToken_PropagatesSameTokenToEveryStage()
+    public async Task AnalyzeAsync_ActiveCancellationToken_PropagatesTokenAndGroupingProgress()
     {
         var photo = Photo("token.jpg");
         using var cancellation = new CancellationTokenSource();
         var token = cancellation.Token;
+        var progress = Substitute.For<IProgress<ScanProgress>>();
 
         _scanner.ScanAsync(_sourceDirectory, token).Returns(ScanPhotos([photo]));
         _thumbnails.GetOrCreateAsync(photo, 256, token)
@@ -198,11 +199,11 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
                 token)
             .Returns(Task.CompletedTask);
         _grouping.BuildGroupsAsync(
-                Arg.Any<IReadOnlyList<PhotoItem>>(), null, token)
+                Arg.Any<IReadOnlyList<PhotoItem>>(), progress, token)
             .Returns(Task.FromResult<IReadOnlyList<PhotoGroup>>([]));
 
         await CreateSut().AnalyzeAsync(
-            _sourceDirectory, cancellationToken: token);
+            _sourceDirectory, progress: progress, cancellationToken: token);
 
         _scanner.Received(1).ScanAsync(_sourceDirectory, token);
         await _thumbnails.Received(1).GetOrCreateAsync(photo, 256, token);
@@ -215,7 +216,7 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
             token);
         await _grouping.Received(1).BuildGroupsAsync(
             Arg.Is<IReadOnlyList<PhotoItem>>(items => items.Count == 1 && items[0] == photo),
-            null,
+            progress,
             token);
     }
 
@@ -238,7 +239,7 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
             Arg.Any<CancellationToken>());
         await _grouping.DidNotReceive().BuildGroupsAsync(
             Arg.Any<IReadOnlyList<PhotoItem>>(),
-            Arg.Any<IProgress<string>?>(),
+            Arg.Any<IProgress<ScanProgress>?>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -299,7 +300,7 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
             .Returns(Task.CompletedTask);
         _grouping.BuildGroupsAsync(
                 Arg.Any<IReadOnlyList<PhotoItem>>(),
-                Arg.Any<IProgress<string>?>(),
+                Arg.Any<IProgress<ScanProgress>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PhotoGroup>>([group]));
 
@@ -426,7 +427,7 @@ public sealed class PhotoAnalysisEngineTests : IDisposable
             .Returns(Task.CompletedTask);
         _grouping.BuildGroupsAsync(
                 Arg.Any<IReadOnlyList<PhotoItem>>(),
-                Arg.Any<IProgress<string>?>(),
+                Arg.Any<IProgress<ScanProgress>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PhotoGroup>>([]));
     }

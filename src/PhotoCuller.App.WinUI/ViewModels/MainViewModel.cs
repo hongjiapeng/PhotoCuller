@@ -64,8 +64,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScanToggleButtonContent))]
+    [NotifyPropertyChangedFor(nameof(ScanSummaryText), nameof(IsScanProgressIndeterminate))]
     private bool _isScanning;
-    [ObservableProperty] private ScanProgress _scanProgress = ScanProgress.Idle;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScanSummaryText), nameof(IsScanProgressIndeterminate))]
+    private ScanProgress _scanProgress = ScanProgress.Idle;
     [ObservableProperty] private int _totalPhotoCount;
     [ObservableProperty] private int _groupCount;
     [ObservableProperty] private int _keepCount;
@@ -73,7 +76,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private int _trashCount;
     [ObservableProperty] private int _duplicateCount;
     [ObservableProperty] private string _scanDuration = "—";
-    [ObservableProperty] private string _lastScanTime = "—";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScanSummaryText))]
+    private string _lastScanTime = "—";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedPhoto))]
@@ -100,6 +105,25 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string ScanToggleButtonContent =>
         IsScanning ? "■  停止扫描" : "▶  开始扫描";
+
+    public string ScanStageText => ScanProgress.Phase switch
+    {
+        ScanPhase.Enumerating => "正在查找照片",
+        ScanPhase.ReadingMetadata => "正在读取照片信息",
+        ScanPhase.GeneratingThumbnails => "正在生成缩略图",
+        ScanPhase.ComputingHashes => "正在计算图片指纹",
+        ScanPhase.Scoring => "正在为照片评分",
+        ScanPhase.PreparingGrouping => "正在准备相似分组",
+        ScanPhase.Grouping => "正在识别相似照片",
+        ScanPhase.SavingResults => "正在保存扫描结果",
+        _ => "正在准备扫描",
+    };
+
+    public string ScanSummaryText => !IsScanning ? LastScanTime
+        : ScanProgress.Total > 0 ? $"{ScanStageText} {ScanProgress.Current}/{ScanProgress.Total}"
+        : ScanStageText;
+
+    public bool IsScanProgressIndeterminate => IsScanning && ScanProgress.Total == 0;
 
     /// <summary>
     /// Short display name for the selected directory shown in the nav panel.
@@ -515,11 +539,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── Commands ─────────────────────────────────────────────────────────────
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEditPhotos))]
     private async Task PickDirectoryAsync()
     {
         var path = await _fileDialog.PickFolderAsync();
-        if (!string.IsNullOrEmpty(path))
+        if (!IsScanning && !string.IsNullOrEmpty(path))
             SelectedDirectory = path;
     }
 
@@ -617,6 +641,7 @@ public sealed partial class MainViewModel : ObservableObject
         Interlocked.Increment(ref _dataVersion);
         var sourceDirectory = SelectedDirectory;
         _scanCts = new CancellationTokenSource();
+        ScanProgress = ScanProgress.Idle;
         IsScanning = true;
         var started = DateTime.Now;
         var allPhotos = new List<PhotoItem>();
@@ -653,7 +678,6 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            ScanProgress = ScanProgress.Idle;
             SelectedGroup = null;
             SelectedPhoto = null;
             CurrentViewMode = SimilarGroupViewMode.Browse;
@@ -688,13 +712,16 @@ public sealed partial class MainViewModel : ObservableObject
                 },
                 new Progress<ScanProgress>(progress =>
                 {
-                    if (acceptProgress) ScanProgress = progress;
+                    if (acceptProgress && progress.Phase != ScanPhase.Completed)
+                        ScanProgress = progress;
                 }),
                 _scanCts.Token);
             allPhotos.AddRange(analysisRun.Photos);
             var photoGroups = analysisRun.Groups;
 
             // Preview cards are provisional; replace persisted results only after all stages succeed.
+            acceptProgress = false;
+            ScanProgress = new ScanProgress(ScanPhase.SavingResults, 0, 0);
             await _analysisResults.ReplaceAsync(analysisRun.Photos, photoGroups, _scanCts.Token);
             resultsCommitted = true;
             Interlocked.Increment(ref _dataVersion);
@@ -749,7 +776,6 @@ public sealed partial class MainViewModel : ObservableObject
             try { await _settings.SaveAsync(appSettings, CancellationToken.None); }
             catch (Exception ex) { _logger.LogWarning(ex, "Could not save last directory after scan"); }
 
-            acceptProgress = false;
             ScanProgress = Core.Models.ScanProgress.Completed(
                 allPhotos.Count, started.ToUniversalTime());
 
@@ -796,6 +822,7 @@ public sealed partial class MainViewModel : ObservableObject
         StartScanCommand.NotifyCanExecuteChanged();
         StopScanCommand.NotifyCanExecuteChanged();
         ToggleScanCommand.NotifyCanExecuteChanged();
+        PickDirectoryCommand.NotifyCanExecuteChanged();
         MarkKeepCommand.NotifyCanExecuteChanged();
         MarkDeleteCommand.NotifyCanExecuteChanged();
         MarkReviewCommand.NotifyCanExecuteChanged();
