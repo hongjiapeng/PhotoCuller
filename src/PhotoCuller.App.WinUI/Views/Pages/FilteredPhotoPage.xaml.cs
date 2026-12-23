@@ -83,13 +83,24 @@ public sealed partial class FilteredPhotoPage : Page
                            or nameof(MainViewModel.PickCount)
                            or nameof(MainViewModel.IsScanning)
                            or nameof(MainViewModel.PendingCount)
+                           or nameof(MainViewModel.TrashPhotos)
                            or nameof(MainViewModel.TrashCount))
             DispatcherQueue.TryEnqueue(ApplyFilter);
     }
 
+    private bool _refreshQueued;
+
     private void AllPhotos_CollectionChanged(object? sender,
         System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        => DispatcherQueue.TryEnqueue(ApplyFilter);
+    {
+        if (_refreshQueued) return;
+        _refreshQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _refreshQueued = false;
+            ApplyFilter();
+        });
+    }
 
     private void ConfigurePage()
     {
@@ -120,7 +131,7 @@ public sealed partial class FilteredPhotoPage : Page
             case FilterMode.Trash:
                 PageTitle.Text   = "待删除";
                 EmptyIcon.Glyph  = "";
-                EmptyText.Text   = "待删除目录为空";
+                EmptyText.Text   = "暂无待删除照片";
                 EmptyHint.Text   = "已标记待删除的照片会在这里做最后检查";
                 BatchBtn.Content = "移动所有到待删除目录";
                 break;
@@ -137,9 +148,7 @@ public sealed partial class FilteredPhotoPage : Page
             FilterMode.Picks  => _vm.AllPhotos.Where(p => p.IsPicked),
             FilterMode.Review => _vm.AllPhotos.Where(p =>
                 p.Status == RecommendationStatus.Review),
-            FilterMode.Trash  => _vm.AllPhotos.Where(p =>
-                p.Status is RecommendationStatus.ToDelete or RecommendationStatus.ManualDelete
-                || p.IsMovedToTrash),
+            FilterMode.Trash  => _vm.TrashPhotos,
             _                 => _vm.AllPhotos,
         };
 
@@ -158,6 +167,11 @@ public sealed partial class FilteredPhotoPage : Page
         CountLabel.Text = $"({list.Count})";
         StatusBar.Text  = $"共 {list.Count} 张照片";
         BatchBtn.IsEnabled = list.Count > 0;
+        if (_mode == FilterMode.Trash)
+        {
+            BatchBtn.IsEnabled = !_busy && !_vm.IsScanning && _vm.TrashPhotos.Any(p => !p.IsMovedToTrash);
+            StatusBar.Text = "标记不会移动文件。可改为待确认或精选，已移动的照片需先撤销移动。彻底删除无法撤销。";
+        }
         if (_mode == FilterMode.Picks)
         {
             if (_vm.SelectedPhoto is null || !list.Contains(_vm.SelectedPhoto))
@@ -284,6 +298,43 @@ public sealed partial class FilteredPhotoPage : Page
         await _vm.MarkReviewCommand.ExecuteAsync(photo);
         _vm.SelectedPhoto = photo;
         ApplyFilter();
+    }
+
+    private async void PermanentDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_mode != FilterMode.Trash || _busy || _vm is not { IsScanning: false }
+            || GetPhotoFromSender(sender) is not { IsPendingDeletion: true } photo) return;
+
+        _busy = true;
+        try
+        {
+            var path = await _vm.GetDeletionTargetAsync(photo.Id);
+            if (!IsLoaded) return;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "彻底删除这张照片？",
+                Content = new TextBlock
+                {
+                    Text = $"{path}\n\n将从磁盘永久删除这一个文件，不经过回收站，无法撤销。",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "彻底删除",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                await _vm.DeletePermanentlyAsync(photo, path);
+        }
+        catch (Exception ex)
+        {
+            App.Services.GetRequiredService<INotificationService>().ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+            ApplyFilter();
+        }
     }
 
     private async void MarkDelete_Click(object sender, RoutedEventArgs e)

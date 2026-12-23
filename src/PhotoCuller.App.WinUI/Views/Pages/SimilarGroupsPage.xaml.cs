@@ -63,6 +63,10 @@ public sealed partial class SimilarGroupsPage : Page
     private void Vm_PropertyChanged(object? sender,
         System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainViewModel.TrashCount) or nameof(MainViewModel.PendingCount)
+            or nameof(MainViewModel.TrashPhotos))
+            DispatcherQueue.TryEnqueue(RefreshStatusBar);
+
         if (e.PropertyName is nameof(MainViewModel.GroupCount)
                            or nameof(MainViewModel.TotalPhotoCount))
             DispatcherQueue.TryEnqueue(Refresh);
@@ -102,15 +106,13 @@ public sealed partial class SimilarGroupsPage : Page
     private void RefreshStatusBar()
     {
         if (_vm is null) return;
-        int pending = _vm.Groups
-            .SelectMany(g => g.Photos)
-            .Count(p => p.Status is RecommendationStatus.Review
-                                 or RecommendationStatus.ToDelete);
+        int pending = _vm.TrashPhotos.Count(p => !p.IsMovedToTrash);
 
         StatusLabel.Text =
-            $"共 {_vm.TotalPhotoCount} 张照片，{_vm.GroupCount} 组，{pending} 张待处理";
+            $"共 {_vm.TotalPhotoCount} 张照片，{_vm.GroupCount} 组，{_vm.PendingCount} 张待确认";
+        BtnMoveToTrash.IsEnabled = pending > 0;
         BtnMoveLabel.Text = pending > 0
-            ? $"移动到待删除 ({pending})"
+            ? $"移动全部待删照片 ({pending})"
             : "移动到待删除";
     }
 
@@ -245,7 +247,8 @@ public sealed partial class SimilarGroupsPage : Page
         var group = _vm.Groups.FirstOrDefault(g => g.Id == groupId);
         if (group is null) return;
 
-        int count = group.Photos.Count(p => !p.IsKeep);
+        var others = group.Photos.Where(p => !p.IsKeep && !p.IsMovedToTrash).ToArray();
+        int count = others.Length;
         if (count == 0) return;
 
         var dialog = new ContentDialog
@@ -260,10 +263,10 @@ public sealed partial class SimilarGroupsPage : Page
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            foreach (var photo in group.Photos.Where(p => !p.IsKeep))
+            foreach (var photo in others)
                 await _vm.MarkDeleteCommand.ExecuteAsync(photo);
 
-            await _vm.MoveMarkedToTrashCommand.ExecuteAsync(null);
+            await _vm.MovePendingPhotosAsync(others.Select(p => p.Id).ToHashSet());
             RefreshStatusBar();
         }
     }
@@ -272,16 +275,13 @@ public sealed partial class SimilarGroupsPage : Page
     {
         if (_vm is null) return;
 
-        int pending = _vm.Groups
-            .SelectMany(g => g.Photos)
-            .Count(p => p.Status is RecommendationStatus.Review
-                                 or RecommendationStatus.ToDelete);
+        int pending = _vm.TrashPhotos.Count(p => !p.IsMovedToTrash);
         if (pending == 0) return;
 
         var dialog = new ContentDialog
         {
             Title             = "确认移动",
-            Content           = $"即将移动 {pending} 张照片到待删除目录。\n原图不会被永久删除，仍可手动检查后再删除。\n\n是否继续？",
+            Content           = $"即将把所有分组和未分组中标记待删除的 {pending} 张照片移动到待删除目录。\n原图不会被永久删除，仍可手动检查后再删除。\n\n是否继续？",
             PrimaryButtonText = "继续",
             CloseButtonText   = "取消",
             DefaultButton     = ContentDialogButton.Close,

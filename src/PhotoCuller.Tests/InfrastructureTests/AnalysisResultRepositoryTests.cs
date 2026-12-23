@@ -7,6 +7,7 @@ using PhotoCuller.Core.Enums;
 using PhotoCuller.Core.Models;
 using PhotoCuller.Infrastructure.Database;
 using PhotoCuller.Infrastructure.Repositories;
+using PhotoCuller.Infrastructure.FileSystem;
 
 namespace PhotoCuller.Tests.InfrastructureTests;
 
@@ -39,6 +40,90 @@ public sealed class AnalysisResultRepositoryTests : IAsyncLifetime
     {
         Directory.Delete(_directory, recursive: true);
         return Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task PermanentDelete_OnlyDeletesConfirmedFileAndRepairsGroup(bool moved, int remaining)
+    {
+        var path = Path.Combine(_directory, "test.jpg");
+        var target = moved ? Path.Combine(_directory, "test(1).jpg") : path;
+        await File.WriteAllTextAsync(target, "original");
+        if (moved) await File.WriteAllTextAsync(path, "replacement");
+        var file = new FileInfo(target);
+        var photo = new PhotoItem
+        {
+            FileName = "test.jpg", FilePath = path, FileSize = file.Length,
+            ModifiedTime = file.LastWriteTimeUtc, GroupId = _previousGroup.Id,
+            RecommendationStatus = moved ? RecommendationStatus.ToDelete : RecommendationStatus.ManualDelete,
+            IsMovedToTrash = moved,
+        };
+        await using var db = new PhotoCullerDbContext(_options);
+        db.Photos.Add(photo);
+        if (remaining == 2)
+            db.Photos.Add(new PhotoItem { FilePath = "another.jpg", GroupId = _previousGroup.Id });
+        if (moved)
+            db.FileOperationLogs.Add(new FileOperationLog
+            {
+                OperationType = OperationType.MoveToTrash, SourcePath = path,
+                TargetPath = target, Status = OperationStatus.Success,
+            });
+        await db.SaveChangesAsync();
+        await db.PhotoGroups.ExecuteUpdateAsync(s => s.SetProperty(g => g.RecommendedPhotoId, photo.Id)
+            .SetProperty(g => g.PhotoCount, remaining + 1));
+
+        var service = new PermanentPhotoDeletion(_options);
+        (await service.GetTargetAsync(photo.Id)).Should().Be(target);
+        await service.DeleteAsync(photo.Id, target);
+
+        File.Exists(target).Should().BeFalse();
+        (await db.Photos.CountAsync()).Should().Be(remaining);
+        (await db.FileOperationLogs.AnyAsync(l => l.IsUndoable)).Should().BeFalse();
+        if (moved) (await File.ReadAllTextAsync(path)).Should().Be("replacement");
+        if (remaining == 1)
+        {
+            (await db.PhotoGroups.AnyAsync()).Should().BeFalse();
+            (await db.Photos.SingleAsync()).GroupId.Should().BeNull();
+        }
+        else
+        {
+            var group = await db.PhotoGroups.SingleAsync();
+            group.PhotoCount.Should().Be(remaining);
+            group.RecommendedPhotoId.Should().NotBe(photo.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("unmarked")]
+    [InlineData("wrong-path")]
+    [InlineData("missing-log")]
+    public async Task PermanentDelete_RejectsStaleOrUnconfirmedTarget(string reason)
+    {
+        var path = Path.Combine(_directory, "test.jpg");
+        await File.WriteAllTextAsync(path, "original");
+        var file = new FileInfo(path);
+        var photo = new PhotoItem
+        {
+            FileName = "test.jpg", FilePath = path, FileSize = file.Length,
+            ModifiedTime = file.LastWriteTimeUtc, RecommendationStatus = RecommendationStatus.ManualDelete,
+            IsMovedToTrash = reason == "missing-log",
+        };
+        await using var db = new PhotoCullerDbContext(_options);
+        db.Photos.Add(photo);
+        await db.SaveChangesAsync();
+        if (reason == "changed") await File.AppendAllTextAsync(path, "changed");
+        if (reason == "unmarked")
+            await db.Photos.Where(p => p.Id == photo.Id).ExecuteUpdateAsync(
+                s => s.SetProperty(p => p.RecommendationStatus, RecommendationStatus.Review));
+
+        var act = () => new PermanentPhotoDeletion(_options).DeleteAsync(photo.Id,
+            reason == "wrong-path" ? path + ".other" : path);
+        if (reason == "changed") await act.Should().ThrowAsync<IOException>();
+        else await act.Should().ThrowAsync<InvalidOperationException>();
+        File.Exists(path).Should().BeTrue();
+        (await db.Photos.AnyAsync(p => p.Id == photo.Id)).Should().BeTrue();
     }
 
     [Fact]

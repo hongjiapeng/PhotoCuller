@@ -68,6 +68,11 @@ public sealed partial class PhotoItemViewModel : ObservableObject
     public RecommendationStatus Status => Model.RecommendationStatus;
     public bool IsPicked => Status == RecommendationStatus.ManualKeep && !IsMovedToTrash;
     public bool IsKeep => Status is RecommendationStatus.Keep or RecommendationStatus.ManualKeep;
+    public bool IsPendingDeletion => IsMovedToTrash || Status is
+        RecommendationStatus.ManualDelete or RecommendationStatus.ToDelete;
+    public bool CanMarkForDeletion => !IsPendingDeletion;
+    public string DeleteLabel => IsMovedToTrash ? "已移至待删除目录" :
+        IsPendingDeletion ? "已标记待删除" : "标记待删除";
     public bool IsMovedToTrash => Model.IsMovedToTrash;
     public string? ErrorMessage => Model.ErrorMessage;
 
@@ -86,6 +91,9 @@ public sealed partial class PhotoItemViewModel : ObservableObject
         OnPropertyChanged(nameof(IsKeep));
         OnPropertyChanged(nameof(IsPicked));
         OnPropertyChanged(nameof(IsMovedToTrash));
+        OnPropertyChanged(nameof(IsPendingDeletion));
+        OnPropertyChanged(nameof(CanMarkForDeletion));
+        OnPropertyChanged(nameof(DeleteLabel));
     }
 
     /// <summary>Score badge label for the group row (e.g. "92" or "—").</summary>

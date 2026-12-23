@@ -54,6 +54,8 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IFileOperationLogRepository, FileOperationLogRepository>();
         services.AddSingleton<ISettingsRepository, SettingsRepository>();
 
+        services.AddScoped<PermanentPhotoDeletion>();
+
         // Scanning
         services.AddSingleton<IScanProgressService, ScanProgressService>();
         services.AddTransient<IPhotoMetadataReader, PhotoMetadataReader>();

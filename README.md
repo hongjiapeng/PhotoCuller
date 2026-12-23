@@ -154,7 +154,7 @@ photographic merit. The thresholds and 0–100 mapping curves are PhotoCuller
 design choices and still need calibration against broader real-world datasets.
 
 ### 🗂️ Safe File Management
-- Moves photos to a **pending-delete folder** — never permanently deletes originals
+- Mark either photo in Compare (D marks the right photo). In **Pending deletion**, confirm the file path to permanently delete one photo without using the Recycle Bin. Moving files to the pending-delete folder remains optional.
 - Preserves relative folder structure in the trash folder
 - Collision-safe renaming (`photo.jpg` → `photo(1).jpg`)
 - Operation log with **Ctrl+Z undo** for the current session

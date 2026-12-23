@@ -116,36 +116,44 @@
                                     Orientation="Horizontal"
                                     Spacing="3"
                                     Margin="2,4,2,0">
-                            <Button Padding="7,3"
+                            <Button Padding="4,3"
                                     FontSize="11"
                                     Tag="{x:Bind Id}"
+                                    Visibility="{x:Bind IsMovedToTrash, Mode=OneWay, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
                                     Click="MarkKeep_Click"
                                     ToolTipService.ToolTip="加入我的精选">
                                 <StackPanel Orientation="Horizontal" Spacing="3">
                                     <FontIcon Glyph="&#xE734;" FontSize="11"/>
-                                    <TextBlock Text="精选"/>
+                                    <TextBlock Text="精选" FontSize="11"/>
                                 </StackPanel>
                             </Button>
-                            <Button Padding="7,3"
+                            <Button Padding="4,3"
                                     FontSize="11"
                                     Tag="{x:Bind Id}"
+                                    Visibility="{x:Bind IsMovedToTrash, Mode=OneWay, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
                                     Click="MarkReview_Click"
                                     ToolTipService.ToolTip="标记待确认">
                                 <StackPanel Orientation="Horizontal" Spacing="3">
                                     <FontIcon Glyph="&#xE916;" FontSize="11"/>
-                                    <TextBlock Text="待确认"/>
+                                    <TextBlock Text="待确认" FontSize="11"/>
                                 </StackPanel>
                             </Button>
-                            <Button Padding="7,3"
+                            <Button Padding="4,3"
                                     FontSize="11"
                                     Tag="{x:Bind Id}"
+                                    Visibility="{x:Bind CanMarkForDeletion, Mode=OneWay, Converter={StaticResource BoolToVis}}"
                                     Click="MarkDelete_Click"
                                     ToolTipService.ToolTip="标记待删除">
                                 <StackPanel Orientation="Horizontal" Spacing="3">
                                     <FontIcon Glyph="&#xE74D;" FontSize="11"/>
-                                    <TextBlock Text="待删"/>
+                                    <TextBlock Text="待删" FontSize="11"/>
                                 </StackPanel>
                             </Button>
+                            <Button Padding="4,3" FontSize="11"
+                                    Tag="{x:Bind Id}" Content="彻底删除"
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    Visibility="{x:Bind IsPendingDeletion, Mode=OneWay, Converter={StaticResource BoolToVis}}"
+                                    Click="PermanentDelete_Click"/>
                         </StackPanel>
                     </Grid>
                 </DataTemplate>

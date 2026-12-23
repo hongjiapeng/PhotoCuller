@@ -7,6 +7,7 @@ using PhotoCuller.Core.Interfaces.FileOps;
 using PhotoCuller.Core.Interfaces.Platform;
 using PhotoCuller.Core.Interfaces.Storage;
 using PhotoCuller.Core.Models;
+using PhotoCuller.Infrastructure.FileSystem;
 using System.Collections.ObjectModel;
 
 namespace PhotoCuller.App.WinUI.ViewModels;
@@ -19,6 +20,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IAnalysisResultRepository _analysisResults;
     private readonly ISettingsRepository _settings;
     private readonly IFileMoveService _fileMover;
+    private readonly PermanentPhotoDeletion _deletion;
+    private bool _deleting;
     private readonly IUndoService _undo;
     private readonly IFileDialogService _fileDialog;
     private readonly INotificationService _notifications;
@@ -38,6 +41,7 @@ public sealed partial class MainViewModel : ObservableObject
         IAnalysisResultRepository analysisResults,
         ISettingsRepository settings,
         IFileMoveService fileMover,
+        PermanentPhotoDeletion deletion,
         IUndoService undo,
         IFileDialogService fileDialog,
         INotificationService notifications,
@@ -49,6 +53,7 @@ public sealed partial class MainViewModel : ObservableObject
         _analysisResults      = analysisResults;
         _settings             = settings;
         _fileMover            = fileMover;
+        _deletion             = deletion;
         _undo                 = undo;
         _fileDialog           = fileDialog;
         _notifications        = notifications;
@@ -193,6 +198,7 @@ public sealed partial class MainViewModel : ObservableObject
         await _dataGate.WaitAsync();
         try
         {
+            if (vm.IsMovedToTrash || !AllPhotos.Contains(vm)) return;
             await _photoRepo.UpdateRecommendationAsync(vm.Id, status);
             vm.SetStatus(status);
             if (status == RecommendationStatus.ManualKeep && FindGroupForPhoto(vm) is { } group)
@@ -635,7 +641,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStartScan))]
     private async Task StartScanAsync()
     {
-        if (IsScanning || string.IsNullOrEmpty(SelectedDirectory)) return;
+        if (!CanStartScan()) return;
 
         Interlocked.Increment(ref _dataVersion);
         var sourceDirectory = SelectedDirectory;
@@ -809,7 +815,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private bool CanStartScan()
-        => !IsScanning && !string.IsNullOrEmpty(SelectedDirectory);
+        => !_deleting && !IsScanning && !string.IsNullOrEmpty(SelectedDirectory);
 
     private bool CanToggleScan()
         => IsScanning || CanStartScan();
@@ -841,8 +847,39 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── File operations ───────────────────────────────────────────────────────
 
+    public Task<string> GetDeletionTargetAsync(Guid id) => _deletion.GetTargetAsync(id);
+
+    public async Task DeletePermanentlyAsync(PhotoItemViewModel photo, string confirmedPath)
+    {
+        await _dataGate.WaitAsync();
+        try
+        {
+            if (IsScanning || !AllPhotos.Contains(photo) || !photo.IsPendingDeletion)
+                throw new InvalidOperationException("照片列表已变化，请重新确认。");
+
+            _deleting = true;
+            StartScanCommand.NotifyCanExecuteChanged();
+            ToggleScanCommand.NotifyCanExecuteChanged();
+            await _deletion.DeleteAsync(photo.Id, confirmedPath);
+            Interlocked.Increment(ref _dataVersion);
+            await LoadFromDatabaseAsync();
+            if (Groups.Count == 0) EnterBrowseMode();
+            _notifications.ShowSuccess($"已彻底删除 {Path.GetFileName(confirmedPath)}");
+        }
+        finally
+        {
+            _deleting = false;
+            StartScanCommand.NotifyCanExecuteChanged();
+            ToggleScanCommand.NotifyCanExecuteChanged();
+            _dataGate.Release();
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanEditPhotos))]
-    public async Task MoveMarkedToTrashAsync(CancellationToken ct = default)
+    public Task MoveMarkedToTrashAsync(CancellationToken ct = default)
+        => MovePendingPhotosAsync(null, ct);
+
+    public async Task MovePendingPhotosAsync(IReadOnlySet<Guid>? ids, CancellationToken ct = default)
     {
         if (IsScanning) return;
         await _dataGate.WaitAsync(ct);
@@ -850,9 +887,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (IsScanning) return;
             var appSettings = await _settings.LoadAsync(ct);
-            var toMoveVms = AllPhotos
-                .Where(vm => !vm.IsMovedToTrash && vm.Status is
-                    RecommendationStatus.ToDelete or RecommendationStatus.ManualDelete)
+            var toMoveVms = TrashPhotos
+                .Where(vm => !vm.IsMovedToTrash && (ids is null || ids.Contains(vm.Id)))
                 .ToList();
             var toMove = toMoveVms.Select(vm => vm.Model).ToList();
 
@@ -885,6 +921,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             RefreshCounts();
+            OnPropertyChanged(nameof(TrashPhotos));
         }
         catch (Exception ex)
         {
