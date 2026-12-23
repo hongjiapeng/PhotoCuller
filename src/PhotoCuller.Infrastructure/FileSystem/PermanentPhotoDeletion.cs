@@ -33,12 +33,40 @@ public sealed class PermanentPhotoDeletion(DbContextOptions<PhotoCullerDbContext
         return (photo, move.TargetPath, move.Id);
     }
 
-    public async Task DeleteAsync(Guid id, string confirmedPath)
+    // The caller freezes the visible selection before asking for confirmation.
+    // Commit per file so one missing or locked photo cannot roll back earlier removals.
+    public async Task<IReadOnlyList<string>> DeleteManyAsync(
+        IReadOnlyList<(Guid Id, string SourcePath, bool Moved)> confirmed,
+        IProgress<int>? progress = null)
+    {
+        var errors = new List<string>();
+        int completed = 0;
+        foreach (var item in confirmed)
+        {
+            try
+            {
+                var path = item.Moved ? await GetTargetAsync(item.Id) : item.SourcePath;
+                await DeleteCoreAsync(item.Id, path, item.SourcePath, item.Moved);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{item.SourcePath} — {ex.Message}");
+            }
+            progress?.Report(++completed);
+        }
+        return errors;
+    }
+
+    public Task DeleteAsync(Guid id, string confirmedPath)
+        => DeleteCoreAsync(id, confirmedPath, null, null);
+
+    private async Task DeleteCoreAsync(Guid id, string confirmedPath, string? sourcePath, bool? moved)
     {
         await using var db = new PhotoCullerDbContext(options);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var (photo, path, moveId) = await ResolveAsync(db, id);
-        if (path != confirmedPath || !Path.IsPathFullyQualified(path))
+        if (path != confirmedPath || !Path.IsPathFullyQualified(path)
+            || (sourcePath != null && (photo.FilePath != sourcePath || photo.IsMovedToTrash != moved)))
             throw new InvalidOperationException("照片路径已变化，请重新确认。");
 
         var file = new FileInfo(path);

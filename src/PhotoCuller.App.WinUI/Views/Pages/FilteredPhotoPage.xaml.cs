@@ -81,6 +81,7 @@ public sealed partial class FilteredPhotoPage : Page
         if (e.PropertyName is nameof(MainViewModel.AllPhotos)
                            or nameof(MainViewModel.KeepCount)
                            or nameof(MainViewModel.PickCount)
+                           or nameof(MainViewModel.IsDeleting)
                            or nameof(MainViewModel.IsScanning)
                            or nameof(MainViewModel.PendingCount)
                            or nameof(MainViewModel.TrashPhotos)
@@ -133,7 +134,8 @@ public sealed partial class FilteredPhotoPage : Page
                 EmptyIcon.Glyph  = "";
                 EmptyText.Text   = "暂无待删除照片";
                 EmptyHint.Text   = "已标记待删除的照片会在这里做最后检查";
-                BatchBtn.Content = "移动所有到待删除目录";
+                BatchBtn.Visibility = Visibility.Collapsed;
+                TrashActions.Visibility = Visibility.Visible;
                 break;
         }
     }
@@ -169,7 +171,15 @@ public sealed partial class FilteredPhotoPage : Page
         BatchBtn.IsEnabled = list.Count > 0;
         if (_mode == FilterMode.Trash)
         {
-            BatchBtn.IsEnabled = !_busy && !_vm.IsScanning && _vm.TrashPhotos.Any(p => !p.IsMovedToTrash);
+            var available = !_busy && !_vm.IsScanning && !_vm.IsDeleting;
+            PhotoGrid.IsEnabled = SearchBox.IsEnabled = !_busy && !_vm.IsDeleting;
+            MoveTrashBtn.IsEnabled = available && _vm.TrashPhotos.Any(p => !p.IsMovedToTrash);
+            DeleteBatchBtn.IsEnabled = available && !empty;
+            DeleteBatchBtn.Content = _search.Length == 0
+                ? $"彻底删除全部（{list.Count}）"
+                : $"彻底删除搜索结果（{list.Count}）";
+            EmptyText.Text = _search.Length == 0 ? "暂无待删除照片" : "没有匹配的待删除照片";
+            EmptyHint.Text = _search.Length == 0 ? "已标记待删除的照片会在这里做最后检查" : "请调整搜索条件";
             StatusBar.Text = "标记不会移动文件。可改为待确认或精选，已移动的照片需先撤销移动。彻底删除无法撤销。";
         }
         if (_mode == FilterMode.Picks)
@@ -300,9 +310,82 @@ public sealed partial class FilteredPhotoPage : Page
         ApplyFilter();
     }
 
+    private async void DeleteBatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (_mode != FilterMode.Trash || _busy || _vm is not { IsScanning: false, IsDeleting: false })
+            return;
+
+        var photos = PhotoGrid.Items.OfType<PhotoItemViewModel>().ToArray();
+        if (photos.Length == 0 || photos.Any(p => !p.IsPendingDeletion)) return;
+
+        var scope = _search.Length == 0 ? "全部待删除照片" : $"文件名包含「{_search}」的搜索结果";
+        var moved = photos.Count(p => p.IsMovedToTrash);
+        var notices = App.Services.GetRequiredService<INotificationService>();
+        _busy = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = $"彻底删除 {photos.Length} 张照片？",
+                Content = $"范围：{scope}。\n原位置 {photos.Length - moved} 张，待删除目录 {moved} 张。\n\n文件将从磁盘永久删除，不经过回收站，无法撤销。",
+                PrimaryButtonText = $"彻底删除 {photos.Length} 张",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !IsLoaded) return;
+
+            ApplyFilter();
+            StatusBar.Text = $"正在彻底删除 0 / {photos.Length}";
+            var progress = new Progress<int>(n =>
+            {
+                if (_busy && IsLoaded) StatusBar.Text = $"正在彻底删除 {n} / {photos.Length}";
+            });
+            var errors = await _vm.DeleteBatchPermanentlyAsync(photos, progress);
+            var summary = $"已彻底删除 {photos.Length - errors.Count} 张照片";
+            if (errors.Count == 0)
+            {
+                notices.ShowSuccess(summary);
+                return;
+            }
+
+            summary += $"，失败 {errors.Count} 张";
+            if (!IsLoaded)
+            {
+                notices.ShowWarning(summary);
+                return;
+            }
+            await new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = summary,
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 320,
+                    Content = new TextBlock
+                    {
+                        Text = string.Join("\n\n", errors),
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                    },
+                },
+                CloseButtonText = "关闭",
+            }.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            notices.ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+            if (IsLoaded) ApplyFilter();
+        }
+    }
+
     private async void PermanentDelete_Click(object sender, RoutedEventArgs e)
     {
-        if (_mode != FilterMode.Trash || _busy || _vm is not { IsScanning: false }
+        if (_mode != FilterMode.Trash || _busy || _vm is not { IsScanning: false, IsDeleting: false }
             || GetPhotoFromSender(sender) is not { IsPendingDeletion: true } photo) return;
 
         _busy = true;

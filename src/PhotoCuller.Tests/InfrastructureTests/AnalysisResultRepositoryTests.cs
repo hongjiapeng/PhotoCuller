@@ -42,6 +42,65 @@ public sealed class AnalysisResultRepositoryTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
+    [Fact]
+    public async Task DeleteManyAsync_OnlyDeletesConfirmedResultsAndContinuesAfterFailure()
+    {
+        await using var db = new PhotoCullerDbContext(_options);
+        var photos = new List<PhotoItem>();
+        foreach (var name in new[] { "match1.jpg", "match2.jpg", "match3.jpg", "other.jpg" })
+        {
+            var path = Path.Combine(_directory, name);
+            await File.WriteAllTextAsync(path, name);
+            var file = new FileInfo(path);
+            photos.Add(new PhotoItem
+            {
+                FileName = name, FilePath = path, FileSize = file.Length,
+                ModifiedTime = file.LastWriteTimeUtc, RecommendationStatus = RecommendationStatus.ManualDelete,
+            });
+        }
+        db.Photos.AddRange(photos);
+        await db.SaveChangesAsync();
+        var confirmed = photos.Take(3).Select(p => (p.Id, p.FilePath, p.IsMovedToTrash)).ToArray();
+        await File.AppendAllTextAsync(photos[1].FilePath, "modified");
+
+        var errors = await new PermanentPhotoDeletion(_options).DeleteManyAsync(confirmed);
+
+        errors.Should().ContainSingle().Which.Should().Contain("match2.jpg");
+        File.Exists(photos[0].FilePath).Should().BeFalse();
+        File.Exists(photos[1].FilePath).Should().BeTrue();
+        File.Exists(photos[2].FilePath).Should().BeFalse();
+        File.Exists(photos[3].FilePath).Should().BeTrue();
+        (await db.Photos.Select(p => p.Id).ToListAsync()).Should()
+            .BeEquivalentTo(new[] { _previous.Id, photos[1].Id, photos[3].Id });
+    }
+
+    [Fact]
+    public async Task DeleteManyAsync_RejectsChangedLocationAndUnmarkedPhoto()
+    {
+        var path = Path.Combine(_directory, "test.jpg");
+        await File.WriteAllTextAsync(path, "photo");
+        var file = new FileInfo(path);
+        var photo = new PhotoItem
+        {
+            FileName = "test.jpg", FilePath = path, FileSize = file.Length,
+            ModifiedTime = file.LastWriteTimeUtc, RecommendationStatus = RecommendationStatus.ManualDelete,
+        };
+        await using var db = new PhotoCullerDbContext(_options);
+        db.Photos.Add(photo);
+        await db.SaveChangesAsync();
+
+        var service = new PermanentPhotoDeletion(_options);
+        var errors = await service.DeleteManyAsync([(photo.Id, path, true)]);
+        errors.Should().ContainSingle();
+        File.Exists(path).Should().BeTrue();
+
+        await db.Photos.Where(p => p.Id == photo.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(p => p.RecommendationStatus, RecommendationStatus.Review));
+        errors = await service.DeleteManyAsync([(photo.Id, path, false)]);
+        errors.Should().ContainSingle();
+        File.Exists(path).Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 2)]

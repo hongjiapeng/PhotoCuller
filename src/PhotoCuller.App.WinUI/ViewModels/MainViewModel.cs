@@ -21,7 +21,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly ISettingsRepository _settings;
     private readonly IFileMoveService _fileMover;
     private readonly PermanentPhotoDeletion _deletion;
-    private bool _deleting;
+    public bool IsDeleting { get; private set; }
     private readonly IUndoService _undo;
     private readonly IFileDialogService _fileDialog;
     private readonly INotificationService _notifications;
@@ -178,7 +178,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ── Mark commands (used by detail panel buttons and context menus) ────────
 
-    private bool CanEditPhotos() => !IsScanning;
+    private bool CanEditPhotos() => !IsScanning && !IsDeleting;
 
     [RelayCommand(CanExecute = nameof(CanEditPhotos))]
     public Task MarkKeepAsync(PhotoItemViewModel? vm)
@@ -815,7 +815,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private bool CanStartScan()
-        => !_deleting && !IsScanning && !string.IsNullOrEmpty(SelectedDirectory);
+        => !IsDeleting && !IsScanning && !string.IsNullOrEmpty(SelectedDirectory);
 
     private bool CanToggleScan()
         => IsScanning || CanStartScan();
@@ -823,7 +823,9 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsScanning))]
     private void StopScan() => _scanCts?.Cancel();
 
-    partial void OnIsScanningChanged(bool value)
+    partial void OnIsScanningChanged(bool value) => RefreshCommandStates();
+
+    private void RefreshCommandStates()
     {
         StartScanCommand.NotifyCanExecuteChanged();
         StopScanCommand.NotifyCanExecuteChanged();
@@ -851,26 +853,46 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task DeletePermanentlyAsync(PhotoItemViewModel photo, string confirmedPath)
     {
-        await _dataGate.WaitAsync();
+        await RunDeletionAsync([photo], async () =>
+        {
+            await _deletion.DeleteAsync(photo.Id, confirmedPath);
+            return Array.Empty<string>();
+        });
+        _notifications.ShowSuccess($"已彻底删除 {Path.GetFileName(confirmedPath)}");
+    }
+
+    public Task<IReadOnlyList<string>> DeleteBatchPermanentlyAsync(
+        IReadOnlyList<PhotoItemViewModel> photos, IProgress<int> progress)
+    {
+        var targets = photos.Select(p => (p.Id, p.FilePath, p.IsMovedToTrash)).ToArray();
+        return RunDeletionAsync(photos, () => Task.Run(() => _deletion.DeleteManyAsync(targets, progress)));
+    }
+
+    private async Task<IReadOnlyList<string>> RunDeletionAsync(
+        IReadOnlyList<PhotoItemViewModel> photos, Func<Task<IReadOnlyList<string>>> delete)
+    {
+        if (!CanEditPhotos() || !await _dataGate.WaitAsync(0))
+            throw new InvalidOperationException("正在处理照片，请稍后重试。");
         try
         {
-            if (IsScanning || !AllPhotos.Contains(photo) || !photo.IsPendingDeletion)
+            var pending = TrashPhotos.ToHashSet();
+            if (photos.Count == 0 || photos.Any(p => !pending.Contains(p)))
                 throw new InvalidOperationException("照片列表已变化，请重新确认。");
 
-            _deleting = true;
-            StartScanCommand.NotifyCanExecuteChanged();
-            ToggleScanCommand.NotifyCanExecuteChanged();
-            await _deletion.DeleteAsync(photo.Id, confirmedPath);
+            IsDeleting = true;
+            OnPropertyChanged(nameof(IsDeleting));
+            RefreshCommandStates();
+            var errors = await delete();
             Interlocked.Increment(ref _dataVersion);
             await LoadFromDatabaseAsync();
             if (Groups.Count == 0) EnterBrowseMode();
-            _notifications.ShowSuccess($"已彻底删除 {Path.GetFileName(confirmedPath)}");
+            return errors;
         }
         finally
         {
-            _deleting = false;
-            StartScanCommand.NotifyCanExecuteChanged();
-            ToggleScanCommand.NotifyCanExecuteChanged();
+            IsDeleting = false;
+            OnPropertyChanged(nameof(IsDeleting));
+            RefreshCommandStates();
             _dataGate.Release();
         }
     }
