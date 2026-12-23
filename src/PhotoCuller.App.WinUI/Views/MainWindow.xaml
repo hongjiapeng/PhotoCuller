@@ -148,6 +148,29 @@
                             </Grid>
                         </Button>
 
+                        <Button Tag="picks"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="8,7"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Click="NavButton_Click">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE735;" FontSize="14"
+                                          Grid.Column="0" VerticalAlignment="Center"/>
+                                <TextBlock Text="我的精选" FontSize="13"
+                                           Grid.Column="1" Margin="6,0,0,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" FontSize="12" Opacity="0.5"
+                                           VerticalAlignment="Center"
+                                           Text="{x:Bind ViewModel.PickCount, Mode=OneWay}"/>
+                            </Grid>
+                        </Button>
+
                         <Button Tag="review"
                                 HorizontalAlignment="Stretch"
                                 HorizontalContentAlignment="Stretch"

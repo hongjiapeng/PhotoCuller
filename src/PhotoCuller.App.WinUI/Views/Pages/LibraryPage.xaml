@@ -69,6 +69,7 @@
                           SelectionChanged="FilterCombo_SelectionChanged">
                     <ComboBoxItem Content="全部" IsSelected="True" Tag="all"/>
                     <ComboBoxItem Content="建议保留" Tag="keep"/>
+                    <ComboBoxItem Content="我的精选" Tag="picks"/>
                     <ComboBoxItem Content="待确认" Tag="review"/>
                     <ComboBoxItem Content="重复照片" Tag="duplicate"/>
                     <ComboBoxItem Content="低质量" Tag="low"/>

@@ -66,6 +66,7 @@ public sealed partial class PhotoItemViewModel : ObservableObject
         Model.ModifiedTime?.ToString("yyyy-MM-dd HH:mm:ss");
 
     public RecommendationStatus Status => Model.RecommendationStatus;
+    public bool IsPicked => Status == RecommendationStatus.ManualKeep && !IsMovedToTrash;
     public bool IsKeep => Status is RecommendationStatus.Keep or RecommendationStatus.ManualKeep;
     public bool IsMovedToTrash => Model.IsMovedToTrash;
     public string? ErrorMessage => Model.ErrorMessage;
@@ -83,6 +84,7 @@ public sealed partial class PhotoItemViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(IsKeep));
+        OnPropertyChanged(nameof(IsPicked));
         OnPropertyChanged(nameof(IsMovedToTrash));
     }
 

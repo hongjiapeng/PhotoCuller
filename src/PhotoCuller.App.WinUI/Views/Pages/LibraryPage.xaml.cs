@@ -84,7 +84,11 @@ public sealed partial class LibraryPage : Page
             if (e.PropertyName == nameof(MainViewModel.ScanProgress))
                 UpdateScanProgress();
 
-            if (e.PropertyName is nameof(MainViewModel.AllPhotos)
+            var filterChanged = _vm?.IsScanning == false && (_filterTag, e.PropertyName) is
+                ("picks", nameof(MainViewModel.PickCount)) or
+                ("keep", nameof(MainViewModel.KeepCount)) or
+                ("review", nameof(MainViewModel.PendingCount));
+            if (filterChanged || e.PropertyName is nameof(MainViewModel.AllPhotos)
                                   or nameof(MainViewModel.IsScanning))
             {
                 if (e.PropertyName == nameof(MainViewModel.IsScanning) && _vm?.IsScanning == true)
@@ -182,7 +186,8 @@ public sealed partial class LibraryPage : Page
 
         return _filterTag switch
         {
-            "keep" => photo.IsKeep,
+            "keep" => photo.Status == RecommendationStatus.Keep && !photo.IsMovedToTrash,
+            "picks" => photo.IsPicked,
             "review" => photo.Status == RecommendationStatus.Review,
             "duplicate" => photo.Model.GroupId.HasValue,
             "low" => photo.OverallScore.HasValue && photo.OverallScore < 50,

@@ -3,6 +3,11 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using PhotoCuller.App.WinUI.ViewModels;
 using PhotoCuller.Core.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using PhotoCuller.Core.Interfaces.Platform;
+using PhotoCuller.Infrastructure.Export;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 
 namespace PhotoCuller.App.WinUI.Views.Pages;
 
@@ -12,7 +17,9 @@ namespace PhotoCuller.App.WinUI.Views.Pages;
 /// </summary>
 public sealed partial class FilteredPhotoPage : Page
 {
-    public enum FilterMode { Keep, Review, Trash }
+    public enum FilterMode { Keep, Review, Trash, Picks }
+
+    private bool _busy;
 
     private MainViewModel? _vm;
     private FilterMode _mode = FilterMode.Keep;
@@ -73,6 +80,8 @@ public sealed partial class FilteredPhotoPage : Page
     {
         if (e.PropertyName is nameof(MainViewModel.AllPhotos)
                            or nameof(MainViewModel.KeepCount)
+                           or nameof(MainViewModel.PickCount)
+                           or nameof(MainViewModel.IsScanning)
                            or nameof(MainViewModel.PendingCount)
                            or nameof(MainViewModel.TrashCount))
             DispatcherQueue.TryEnqueue(ApplyFilter);
@@ -86,11 +95,19 @@ public sealed partial class FilteredPhotoPage : Page
     {
         switch (_mode)
         {
+            case FilterMode.Picks:
+                PageTitle.Text = "我的精选";
+                EmptyIcon.Glyph = "\uE735";
+                EmptyText.Text = "暂无精选照片";
+                EmptyHint.Text = "点击照片详情中的「加入我的精选」，再回到这里查看或导出";
+                BatchBtn.Visibility = Visibility.Collapsed;
+                PickActions.Visibility = Visibility.Visible;
+                break;
             case FilterMode.Keep:
                 PageTitle.Text   = "建议保留";
                 EmptyIcon.Glyph  = "";
                 EmptyText.Text   = "暂无推荐保留的照片";
-                EmptyHint.Text   = "扫描完成后，评分较高或手动标记保留的照片会显示在这里";
+                EmptyHint.Text   = "手动保留的照片会移到「我的精选」";
                 BatchBtn.Content = "全部标记为待确认";
                 break;
             case FilterMode.Review:
@@ -112,12 +129,12 @@ public sealed partial class FilteredPhotoPage : Page
 
     private void ApplyFilter()
     {
-        if (_vm is null) return;
+        if (_vm is null || !_isSubscribed) return;
 
         IEnumerable<PhotoItemViewModel> source = _mode switch
         {
-            FilterMode.Keep   => _vm.AllPhotos.Where(p =>
-                p.Status is RecommendationStatus.Keep or RecommendationStatus.ManualKeep),
+            FilterMode.Keep   => _vm.KeepPhotos,
+            FilterMode.Picks  => _vm.AllPhotos.Where(p => p.IsPicked),
             FilterMode.Review => _vm.AllPhotos.Where(p =>
                 p.Status == RecommendationStatus.Review),
             FilterMode.Trash  => _vm.AllPhotos.Where(p =>
@@ -141,6 +158,91 @@ public sealed partial class FilteredPhotoPage : Page
         CountLabel.Text = $"({list.Count})";
         StatusBar.Text  = $"共 {list.Count} 张照片";
         BatchBtn.IsEnabled = list.Count > 0;
+        if (_mode == FilterMode.Picks)
+        {
+            if (_vm.SelectedPhoto is null || !list.Contains(_vm.SelectedPhoto))
+                _vm.SelectedPhoto = list.FirstOrDefault();
+            PhotoGrid.SelectedItem = _vm.SelectedPhoto;
+            foreach (var button in PickActions.Children.OfType<Button>())
+                button.IsEnabled = !empty && !_busy && !_vm.IsScanning;
+            ExportButton.Content = $"导出原片（{list.Count}）";
+            StatusBar.Text = $"操作范围为当前结果（{list.Count} 张）。扫描其他目录前，请先保存清单或导出原片。";
+            EmptyState.Visibility = empty && _search.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (empty && _search.Length > 0) StatusBar.Text = "没有匹配的精选照片，请调整搜索条件。";
+        }
+    }
+
+    private async void PickAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _vm is not { IsScanning: false } || sender is not Button { Tag: string action })
+            return;
+
+        var paths = PhotoGrid.Items.OfType<PhotoItemViewModel>().Where(p => p.IsPicked)
+            .Select(p => p.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (paths.Length == 0) return;
+
+        var dialogs = App.Services.GetRequiredService<IFileDialogService>();
+        var notices = App.Services.GetRequiredService<INotificationService>();
+        _busy = true;
+        foreach (var button in PickActions.Children.OfType<Button>()) button.IsEnabled = false;
+        try
+        {
+            switch (action)
+            {
+                case "list":
+                    var file = await dialogs.PickSaveFileAsync("我的精选", ".txt");
+                    if (string.IsNullOrEmpty(file)) return;
+                    if (!file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("请保存为 .txt 文件");
+                    await File.WriteAllLinesAsync(file, paths);
+                    notices.ShowSuccess($"已保存 {paths.Length} 张原片的路径");
+                    break;
+                case "copy":
+                    var files = new List<IStorageItem>();
+                    foreach (var path in paths)
+                        files.Add(await StorageFile.GetFileFromPathAsync(path));
+                    var data = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+                    data.SetStorageItems(files);
+                    Clipboard.SetContent(data);
+                    Clipboard.Flush();
+                    notices.ShowSuccess($"已复制 {files.Count} 张原片，可在资源管理器中粘贴");
+                    break;
+                case "export":
+                    var folder = await dialogs.PickFolderAsync();
+                    if (string.IsNullOrEmpty(folder)) return;
+                    var progress = new Progress<int>(n =>
+                    {
+                        if (_busy) StatusBar.Text = $"正在导出 {n} / {paths.Length}";
+                    });
+                    var result = await Task.Run(() => OriginalPhotoExporter.Copy(paths, folder, progress));
+                    var summary = $"已导出 {result.Copied} 张，重命名 {result.Renamed} 张，跳过 {result.Errors.Count} 张";
+                    if (!IsLoaded)
+                    {
+                        notices.ShowWarning(summary);
+                        return;
+                    }
+                    var dialog = new ContentDialog
+                    {
+                        XamlRoot = XamlRoot,
+                        Title = "导出结果",
+                        Content = string.Join("\n", new[] { summary, folder }.Concat(result.Errors.Take(3))),
+                        PrimaryButtonText = "打开文件夹",
+                        CloseButtonText = "关闭"
+                    };
+                    if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                        await Windows.System.Launcher.LaunchFolderPathAsync(folder);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            notices.ShowError($"精选照片操作失败：{ex.Message}");
+        }
+        finally
+        {
+            _busy = false;
+            if (IsLoaded) ApplyFilter();
+        }
     }
 
     private void SearchBox_TextChanged(AutoSuggestBox sender,
@@ -230,10 +332,7 @@ public sealed partial class FilteredPhotoPage : Page
                 break;
             case FilterMode.Keep:
             {
-                var keepPhotos = _vm.AllPhotos
-                    .Where(p => p.Status is RecommendationStatus.Keep
-                                         or RecommendationStatus.ManualKeep)
-                    .ToList();
+                var keepPhotos = _vm.KeepPhotos.ToList();
                 foreach (var vm in keepPhotos)
                     await _vm.MarkReviewCommand.ExecuteAsync(vm);
                 ApplyFilter();

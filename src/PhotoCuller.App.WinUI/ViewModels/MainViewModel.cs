@@ -72,6 +72,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private int _totalPhotoCount;
     [ObservableProperty] private int _groupCount;
     [ObservableProperty] private int _keepCount;
+    [ObservableProperty] private int _pickCount;
     [ObservableProperty] private int _pendingCount;
     [ObservableProperty] private int _trashCount;
     [ObservableProperty] private int _duplicateCount;
@@ -147,8 +148,7 @@ public sealed partial class MainViewModel : ObservableObject
     // ── Filtered views (computed from AllPhotos) ──────────────────────────────
 
     public IEnumerable<PhotoItemViewModel> KeepPhotos =>
-        AllPhotos.Where(p => p.Status is RecommendationStatus.Keep
-                                      or RecommendationStatus.ManualKeep);
+        AllPhotos.Where(p => p.Status == RecommendationStatus.Keep && !p.IsMovedToTrash);
 
     public IEnumerable<PhotoItemViewModel> PendingPhotos =>
         AllPhotos.Where(p => p.Status == RecommendationStatus.Review);
@@ -162,8 +162,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void RefreshCounts()
     {
-        KeepCount      = AllPhotos.Count(p => p.Status is
-            RecommendationStatus.Keep or RecommendationStatus.ManualKeep);
+        KeepCount      = KeepPhotos.Count();
+        PickCount      = AllPhotos.Count(p => p.IsPicked);
         PendingCount   = AllPhotos.Count(p => p.Status == RecommendationStatus.Review);
         TrashCount     = AllPhotos.Count(p => p.Status is
             RecommendationStatus.ToDelete or RecommendationStatus.ManualDelete
@@ -606,8 +606,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             TotalPhotoCount = dbPhotos.Count;
             GroupCount      = dbGroups.Count;
-            PendingCount    = AllPhotos.Count(vm =>
-                vm.Status == RecommendationStatus.Review);
+            RefreshCounts();
 
             _logger.LogInformation(
                 "Loaded {Photos} photos in {Groups} groups from DB",
@@ -702,7 +701,8 @@ public sealed partial class MainViewModel : ObservableObject
                         var vm = new PhotoItemViewModel(photo, animateScanEntrance: true);
                         AllPhotos.Add(vm);
                         TotalPhotoCount = AllPhotos.Count;
-                        if (vm.IsKeep) KeepCount++;
+                        if (vm.Status == RecommendationStatus.Keep) KeepCount++;
+                        if (vm.IsPicked) PickCount++;
                         if (vm.Status == RecommendationStatus.Review) PendingCount++;
                         if (vm.Status is RecommendationStatus.ToDelete or RecommendationStatus.ManualDelete
                             || vm.IsMovedToTrash) TrashCount++;

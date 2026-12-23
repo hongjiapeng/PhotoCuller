@@ -118,7 +118,7 @@
                                                FontSize="13" FontWeight="SemiBold"/>
                                     <TextBlock FontSize="11" Opacity="0.5"
                                                VerticalAlignment="Center">
-                                        <Run Text="算法推荐保留: "/>
+                                        <Run Text="当前保留: "/>
                                         <Run Text="{x:Bind RecommendedFileName, Mode=OneWay}"
                                              FontWeight="SemiBold" Foreground="#22C55E"/>
                                     </TextBlock>
@@ -199,10 +199,10 @@
                                                             <Border Grid.Column="0"
                                                                     CornerRadius="3" Padding="4,1"
                                                                     Margin="0,0,4,0"
-                                                                    Background="{x:Bind Status,
+                                                                    Background="{x:Bind Status, Mode=OneWay,
                                                                         Converter={StaticResource StatusBrush}}">
                                                                 <TextBlock
-                                                                    Text="{x:Bind Status,
+                                                                    Text="{x:Bind Status, Mode=OneWay,
                                                                           Converter={StaticResource StatusLabel}}"
                                                                     FontSize="10" Foreground="White"
                                                                     FontWeight="SemiBold"/>
@@ -250,7 +250,7 @@
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"/>
                 <Button Grid.Column="1"
-                        Content="设为保留"
+                        Content="加入精选"
                         Style="{StaticResource AccentButtonStyle}"
                         Padding="12,5"
                         Command="{Binding SetAsKeepCommand}"/>

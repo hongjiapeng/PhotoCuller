@@ -30,7 +30,7 @@
                         Padding="8,4" Click="BtnOpenLocation_Click">
                     <FontIcon Glyph="&#xED25;" FontSize="14"/>
                 </Button>
-                <Button x:Name="BtnFavorite" ToolTipService.ToolTip="标记保留"
+                <Button x:Name="BtnFavorite" ToolTipService.ToolTip="加入我的精选"
                         Padding="8,4" Click="BtnFavorite_Click">
                     <FontIcon Glyph="&#xE734;" FontSize="14"/>
                 </Button>
@@ -133,7 +133,7 @@
                         Click="BtnFavorite_Click">
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE734;" FontSize="13"/>
-                        <TextBlock Text="标记为保留"/>
+                        <TextBlock Text="加入我的精选"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="BtnBottomDelete"

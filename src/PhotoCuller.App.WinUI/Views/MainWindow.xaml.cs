@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
     {
         var pageType = ContentFrame.CurrentSourcePageType;
         var isPhotoListPage = pageType == typeof(LibraryPage)
+                           || pageType == typeof(FilteredPhotoPage)
                            || pageType == typeof(RecommendedPage)
                            || pageType == typeof(PendingPage)
                            || pageType == typeof(TrashPage);
@@ -68,6 +69,13 @@ public sealed partial class MainWindow : Window
 
     private void Navigate(string? tag)
     {
+        if (tag == "picks")
+        {
+            if (ContentFrame.CurrentSourcePageType != typeof(FilteredPhotoPage))
+                ContentFrame.Navigate(typeof(FilteredPhotoPage), FilteredPhotoPage.FilterMode.Picks);
+            return;
+        }
+
         Type? pageType = tag switch
         {
             "all"      => typeof(LibraryPage),
