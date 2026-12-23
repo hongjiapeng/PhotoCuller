@@ -561,8 +561,8 @@ public sealed partial class SimilarGroupsPage : Page
         image.Stretch = Stretch.Uniform;
         image.Width = displaySize.Width;
         image.Height = displaySize.Height;
-        image.HorizontalAlignment = HorizontalAlignment.Left;
-        image.VerticalAlignment = VerticalAlignment.Top;
+        image.HorizontalAlignment = HorizontalAlignment.Center;
+        image.VerticalAlignment = VerticalAlignment.Center;
 
         RestoreViewportCenter(scroller, displaySize, center, targetZoom);
     }
