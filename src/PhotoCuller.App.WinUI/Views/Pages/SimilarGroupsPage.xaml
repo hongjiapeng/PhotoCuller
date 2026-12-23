@@ -283,30 +283,33 @@
                             BorderThickness="2"
                             BorderBrush="#22C55E"
                             Background="#111111">
-                        <ScrollViewer x:Name="RecommendedScrollViewer"
-                                      HorizontalScrollBarVisibility="Auto"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollMode="Enabled"
-                                      VerticalScrollMode="Enabled"
-                                      ZoomMode="Enabled"
-                                      MinZoomFactor="0.1"
-                                      MaxZoomFactor="8"
-                                      ViewChanged="ImageScrollViewer_ViewChanged"
-                                      PointerWheelChanged="ImageScrollViewer_PointerWheelChanged">
-                            <Grid>
+                        <Grid>
+                            <ScrollViewer x:Name="RecommendedScrollViewer"
+                                          HorizontalScrollBarVisibility="Auto"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollMode="Enabled"
+                                          VerticalScrollMode="Enabled"
+                                          ZoomMode="Enabled"
+                                          MinZoomFactor="0.1"
+                                          MaxZoomFactor="8"
+                                          ViewChanged="ImageScrollViewer_ViewChanged"
+                                          PointerWheelChanged="ImageScrollViewer_PointerWheelChanged">
                                 <Image x:Name="RecommendedImage"
                                        Stretch="Uniform"
                                        ImageOpened="LargeImage_ImageOpened"
                                        Tapped="LargePhoto_Tapped"
                                        DoubleTapped="LargePhoto_DoubleTapped"/>
-                                <TextBlock x:Name="RecommendedImagePlaceholder"
-                                           Text="无法加载图片"
-                                           Visibility="Collapsed"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Opacity="0.55"/>
-                            </Grid>
-                        </ScrollViewer>
+                            </ScrollViewer>
+                            <Border x:Name="RecommendedImagePlaceholder"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Margin="8" Padding="10,5"
+                                    Background="#CC111111" CornerRadius="4">
+                                <TextBlock Foreground="White" TextWrapping="Wrap"/>
+                            </Border>
+                        </Grid>
                     </Border>
                     <StackPanel Grid.Row="2" Spacing="2">
                         <TextBlock Text="{Binding RecommendedPhoto.FileName}"
@@ -345,30 +348,33 @@
                             BorderThickness="1"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             Background="#111111">
-                        <ScrollViewer x:Name="CompareScrollViewer"
-                                      HorizontalScrollBarVisibility="Auto"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollMode="Enabled"
-                                      VerticalScrollMode="Enabled"
-                                      ZoomMode="Enabled"
-                                      MinZoomFactor="0.1"
-                                      MaxZoomFactor="8"
-                                      ViewChanged="ImageScrollViewer_ViewChanged"
-                                      PointerWheelChanged="ImageScrollViewer_PointerWheelChanged">
-                            <Grid>
+                        <Grid>
+                            <ScrollViewer x:Name="CompareScrollViewer"
+                                          HorizontalScrollBarVisibility="Auto"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollMode="Enabled"
+                                          VerticalScrollMode="Enabled"
+                                          ZoomMode="Enabled"
+                                          MinZoomFactor="0.1"
+                                          MaxZoomFactor="8"
+                                          ViewChanged="ImageScrollViewer_ViewChanged"
+                                          PointerWheelChanged="ImageScrollViewer_PointerWheelChanged">
                                 <Image x:Name="CompareImage"
                                        Stretch="Uniform"
                                        ImageOpened="LargeImage_ImageOpened"
                                        Tapped="LargePhoto_Tapped"
                                        DoubleTapped="LargePhoto_DoubleTapped"/>
-                                <TextBlock x:Name="CompareImagePlaceholder"
-                                           Text="无法加载图片"
-                                           Visibility="Collapsed"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Opacity="0.55"/>
-                            </Grid>
-                        </ScrollViewer>
+                            </ScrollViewer>
+                            <Border x:Name="CompareImagePlaceholder"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Margin="8" Padding="10,5"
+                                    Background="#CC111111" CornerRadius="4">
+                                <TextBlock Foreground="White" TextWrapping="Wrap"/>
+                            </Border>
+                        </Grid>
                     </Border>
                     <StackPanel Grid.Row="2" Spacing="2">
                         <TextBlock Text="{Binding ComparePhoto.FileName}"
@@ -500,28 +506,31 @@
                     Background="#101010"
                     BorderThickness="1"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                <ScrollViewer x:Name="InspectScrollViewer"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollMode="Enabled"
-                              VerticalScrollMode="Enabled"
-                              ZoomMode="Enabled"
-                              MinZoomFactor="0.1"
-                              MaxZoomFactor="8"
-                              ViewChanged="ImageScrollViewer_ViewChanged"
-                              PointerWheelChanged="ImageScrollViewer_PointerWheelChanged">
-                    <Grid>
+                <Grid>
+                    <ScrollViewer x:Name="InspectScrollViewer"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollMode="Enabled"
+                                  VerticalScrollMode="Enabled"
+                                  ZoomMode="Enabled"
+                                  MinZoomFactor="0.1"
+                                  MaxZoomFactor="8"
+                                  ViewChanged="ImageScrollViewer_ViewChanged"
+                                  PointerWheelChanged="ImageScrollViewer_PointerWheelChanged">
                         <Image x:Name="InspectImage"
                                Stretch="Uniform"
                                ImageOpened="LargeImage_ImageOpened"/>
-                        <TextBlock x:Name="InspectImagePlaceholder"
-                                   Text="无法加载图片"
-                                   Visibility="Collapsed"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Opacity="0.55"/>
-                    </Grid>
-                </ScrollViewer>
+                    </ScrollViewer>
+                    <Border x:Name="InspectImagePlaceholder"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="8" Padding="10,5"
+                            Background="#CC111111" CornerRadius="4">
+                        <TextBlock Foreground="White" TextWrapping="Wrap"/>
+                    </Border>
+                </Grid>
             </Border>
 
             <CommandBar Grid.Row="2"

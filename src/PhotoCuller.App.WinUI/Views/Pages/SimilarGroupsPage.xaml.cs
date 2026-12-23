@@ -470,35 +470,63 @@ public sealed partial class SimilarGroupsPage : Page
 
     private static void SetImageSource(
         Image image,
-        TextBlock placeholder,
+        Border placeholder,
         PhotoItemViewModel? photo,
         ref string? loadedPath)
     {
-        if (photo is null || string.IsNullOrWhiteSpace(photo.FilePath) || !File.Exists(photo.FilePath))
-        {
-            loadedPath = null;
-            image.Source = null;
-            placeholder.Visibility = Visibility.Visible;
+        var original = photo?.FilePath;
+        var thumbnail = photo?.ThumbnailPath;
+        var path = File.Exists(original) ? original : thumbnail;
+        if (path is not null && path == loadedPath && image.Source is not null)
             return;
+
+        loadedPath = path;
+        image.Source = null;
+        placeholder.Visibility = Visibility.Collapsed;
+        if (photo is null) return;
+
+        Load(path);
+
+        void Load(string? candidate)
+        {
+            var isPreview = candidate == thumbnail;
+            if (candidate is not null && File.Exists(candidate)
+                && Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
+            {
+                var bitmap = new BitmapImage();
+                bitmap.ImageFailed += (_, _) =>
+                {
+                    // Ignore late failures after switching photos.
+                    if (image.Source == bitmap)
+                        Load(isPreview ? null : thumbnail);
+                };
+                image.Source = bitmap;
+                if (isPreview)
+                    ShowMessage("原图不可用，正在显示缓存缩略图", VerticalAlignment.Bottom);
+                try
+                {
+                    bitmap.UriSource = uri;
+                    return;
+                }
+                catch (Exception) when (!isPreview)
+                {
+                    Load(thumbnail);
+                    return;
+                }
+                catch (Exception)
+                {
+                    // The cached preview could not be opened either.
+                }
+            }
+
+            image.Source = null;
+            ShowMessage("无法加载图片，请检查原图路径", VerticalAlignment.Center);
         }
 
-        if (string.Equals(loadedPath, photo.FilePath, StringComparison.OrdinalIgnoreCase)
-            && image.Source is not null)
+        void ShowMessage(string message, VerticalAlignment alignment)
         {
-            placeholder.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        try
-        {
-            loadedPath = photo.FilePath;
-            image.Source = new BitmapImage(new Uri(photo.FilePath));
-            placeholder.Visibility = Visibility.Collapsed;
-        }
-        catch
-        {
-            loadedPath = null;
-            image.Source = null;
+            ((TextBlock)placeholder.Child).Text = message;
+            placeholder.VerticalAlignment = alignment;
             placeholder.Visibility = Visibility.Visible;
         }
     }
@@ -516,7 +544,7 @@ public sealed partial class SimilarGroupsPage : Page
     {
         if (_vm is null) return;
 
-        if (photo is null)
+        if (photo is null || image.Source is null)
         {
             image.Width = double.NaN;
             image.Height = double.NaN;
